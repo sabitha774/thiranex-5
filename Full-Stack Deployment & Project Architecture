@@ -1,0 +1,847 @@
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+
+const PORT = process.env.PORT || 3000;
+const DB_FILE = path.join(__dirname, "shopease-db.json");
+
+function makeProductImage(label, bg1, bg2) {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="500" height="350">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">` +
+    `<stop offset="0%" stop-color="${bg1}"/><stop offset="100%" stop-color="${bg2}"/>` +
+    `</linearGradient></defs>` +
+    `<rect width="500" height="350" fill="url(#g)"/>` +
+    `<text x="250" y="185" font-family="Arial,sans-serif" font-size="28" font-weight="bold" fill="#27245f" text-anchor="middle">${label}</text>` +
+    `</svg>`;
+  return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+}
+
+const seedProducts = [
+  {
+    id: 1,
+    name: "Urban Runner Sneakers",
+    category: "Footwear",
+    rating: 4.8,
+    price: 2499,
+    oldPrice: 3499,
+    image: makeProductImage("Urban Runner Sneakers", "#e5e4ff", "#d4e6ff"),
+    description: "Lightweight breathable mesh sneakers built for all-day comfort and daily runs."
+  },
+  {
+    id: 2,
+    name: "Classic Leather Loafers",
+    category: "Footwear",
+    rating: 4.6,
+    price: 2999,
+    oldPrice: 3999,
+    image: makeProductImage("Classic Leather Loafers", "#f4e7da", "#f9d6c1"),
+    description: "Hand-finished cushioned loafers suitable for both office and casual outings."
+  },
+  {
+    id: 3,
+    name: "Minimalist Analog Watch",
+    category: "Accessories",
+    rating: 4.9,
+    price: 1899,
+    oldPrice: 2799,
+    image: makeProductImage("Minimalist Analog Watch", "#e5e4ff", "#fce8f1"),
+    description: "Slim stainless-steel case with scratch-resistant glass and soft strap."
+  },
+  {
+    id: 4,
+    name: "Polarized Sunglasses",
+    category: "Accessories",
+    rating: 4.5,
+    price: 999,
+    oldPrice: 1499,
+    image: makeProductImage("Polarized Sunglasses", "#fff0d1", "#ffd7ba"),
+    description: "UV400 polarized lenses in a lightweight matte frame."
+  },
+  {
+    id: 5,
+    name: "Wireless ANC Headphones",
+    category: "Electronics",
+    rating: 4.7,
+    price: 3999,
+    oldPrice: 5499,
+    image: makeProductImage("Wireless ANC Headphones", "#dcd9ff", "#e8f6ff"),
+    description: "Over-ear Bluetooth headphones with active noise cancellation and 35-hour battery."
+  },
+  {
+    id: 6,
+    name: "Smart Fitness Band",
+    category: "Electronics",
+    rating: 4.4,
+    price: 1799,
+    oldPrice: 2499,
+    image: makeProductImage("Smart Fitness Band", "#dff7ea", "#d5ebff"),
+    description: "AMOLED display with heart-rate tracking, step counter, and sleep insights."
+  },
+  {
+    id: 7,
+    name: "Everyday Laptop Backpack",
+    category: "Bags",
+    rating: 4.8,
+    price: 1599,
+    oldPrice: 2299,
+    image: makeProductImage("Laptop Backpack", "#e8e6f8", "#f3dff1"),
+    description: "Water-resistant 24L backpack with padded 16-inch laptop sleeve and USB port."
+  },
+  {
+    id: 8,
+    name: "Canvas Travel Duffel",
+    category: "Bags",
+    rating: 4.6,
+    price: 2199,
+    oldPrice: 2999,
+    image: makeProductImage("Canvas Travel Duffel", "#e2f1ec", "#f5ebd6"),
+    description: "Spacious weekend duffel bag with reinforced handles and detachable shoulder strap."
+  }
+];
+
+// ================= FILE DATABASE =================
+
+function initDatabase() {
+  if (!fs.existsSync(DB_FILE)) {
+    const initialData = {
+      products: seedProducts,
+      orders: []
+    };
+    fs.writeFileSync(DB_FILE, JSON.stringify(initialData, null, 2), "utf-8");
+  }
+}
+
+function readDB() {
+  initDatabase();
+  return JSON.parse(fs.readFileSync(DB_FILE, "utf-8"));
+}
+
+function writeDB(data) {
+  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+}
+
+// ================= FRONTEND HTML =================
+
+const html = String.raw`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ShopEase - Online Store</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+
+body{
+font-family:Arial,sans-serif;
+background:#f7f8fc;
+color:#252545;
+}
+
+header{
+background:white;
+padding:18px 7%;
+display:flex;
+justify-content:space-between;
+align-items:center;
+gap:15px;
+flex-wrap:wrap;
+box-shadow:0 2px 12px #00000010;
+position:sticky;
+top:0;
+z-index:5;
+}
+
+.logo{
+font-size:25px;
+font-weight:bold;
+color:#5b55dc;
+cursor:pointer;
+}
+
+nav{display:flex;gap:20px}
+
+nav a{
+color:#333;
+text-decoration:none;
+cursor:pointer;
+font-weight:bold;
+}
+
+button{
+border:0;
+border-radius:8px;
+padding:11px 16px;
+cursor:pointer;
+font-weight:bold;
+}
+
+.primary,.cart-button{
+background:#5b55dc;
+color:white;
+}
+
+.hero{
+width:86%;
+margin:30px auto;
+padding:55px;
+border-radius:20px;
+background:linear-gradient(120deg,#e5e4ff,#fce8f1);
+}
+
+.hero h1{
+font-size:40px;
+color:#27245f;
+margin-bottom:15px;
+}
+
+.hero p{
+max-width:520px;
+line-height:1.7;
+margin-bottom:20px;
+}
+
+.section{
+width:86%;
+margin:35px auto;
+}
+
+.heading{
+display:flex;
+justify-content:space-between;
+align-items:center;
+flex-wrap:wrap;
+gap:15px;
+margin-bottom:20px;
+}
+
+.heading h2{font-size:26px}
+
+.controls{
+display:flex;
+flex-wrap:wrap;
+gap:10px;
+}
+
+input,select{
+padding:11px;
+border:1px solid #ddd;
+border-radius:8px;
+background:white;
+}
+
+.product-grid{
+display:grid;
+grid-template-columns:repeat(4,1fr);
+gap:22px;
+}
+
+.product-card{
+background:white;
+border-radius:14px;
+overflow:hidden;
+box-shadow:0 3px 14px #0000000d;
+transition:0.2s;
+}
+
+.product-card:hover{transform:translateY(-5px)}
+
+.product-card img{
+width:100%;
+height:190px;
+object-fit:cover;
+cursor:pointer;
+}
+
+.product-info{padding:15px}
+
+.product-info h3{margin-bottom:8px}
+
+.category{
+color:#777;
+font-size:13px;
+margin:8px 0;
+}
+
+.rating{color:#e99b19;margin:8px 0}
+
+.price{
+color:#5b55dc;
+font-size:18px;
+font-weight:bold;
+}
+
+.old-price{
+color:#999;
+text-decoration:line-through;
+font-size:13px;
+margin-left:7px;
+}
+
+.card-buttons{
+display:flex;
+gap:8px;
+margin-top:13px;
+}
+
+.card-buttons button{flex:1}
+
+.view-button{
+background:#eeeefe;
+color:#514bd0;
+}
+
+.add-button{
+background:#5b55dc;
+color:white;
+}
+
+.page{display:none}
+.page.active{display:block}
+
+.details-box,.cart-box{
+background:white;
+padding:25px;
+border-radius:15px;
+margin-top:20px;
+}
+
+.details-layout{
+display:grid;
+grid-template-columns:1fr 1fr;
+gap:30px;
+align-items:center;
+}
+
+.details-layout img{
+width:100%;
+max-height:400px;
+object-fit:cover;
+border-radius:12px;
+}
+
+.details-layout p{
+line-height:1.7;
+margin:12px 0;
+}
+
+.cart-item{
+display:flex;
+justify-content:space-between;
+align-items:center;
+gap:15px;
+padding:16px 0;
+border-bottom:1px solid #eee;
+}
+
+.quantity-controls{
+display:flex;
+align-items:center;
+gap:9px;
+}
+
+.quantity-controls button{background:#eeeefe}
+
+.remove-button{
+background:#ffe8e8;
+color:#c33;
+}
+
+.total{
+text-align:right;
+font-size:22px;
+font-weight:bold;
+margin:22px 0;
+}
+
+.empty{color:#777;padding:25px 0}
+
+.back-button{
+background:#eee;
+margin-top:18px;
+}
+
+footer{
+background:#25234f;
+color:white;
+text-align:center;
+padding:30px;
+margin-top:60px;
+}
+
+footer p{margin-top:8px;color:#ddd}
+
+.message{
+display:none;
+position:fixed;
+bottom:20px;
+right:20px;
+background:#25234f;
+color:white;
+padding:14px 20px;
+border-radius:8px;
+z-index:10;
+}
+
+@media(max-width:950px){
+.product-grid{grid-template-columns:repeat(2,1fr)}
+}
+
+@media(max-width:600px){
+header{padding:15px 5%}
+nav{gap:12px;font-size:14px}
+.hero,.section{width:92%}
+.hero{padding:30px 22px}
+.hero h1{font-size:30px}
+.product-grid{grid-template-columns:1fr}
+.details-layout{grid-template-columns:1fr}
+.cart-item{flex-direction:column;align-items:flex-start}
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<div class="logo" onclick="goHome()">ShopEase.</div>
+
+<nav>
+<a onclick="goHome()">Home</a>
+<a onclick="showProducts()">Products</a>
+<a onclick="showCart()">Cart</a>
+</nav>
+
+<button class="cart-button" onclick="showCart()">
+🛒 Cart (<span id="cart-count">0</span>)
+</button>
+</header>
+
+<main>
+
+<section id="home-page" class="page active">
+<div class="hero">
+<h1>Find Your Everyday Essentials</h1>
+<p>Discover stylish products, explore new collections and enjoy shopping from the comfort of your home.</p>
+<button class="primary" onclick="showProducts()">Explore Products</button>
+</div>
+
+<section class="section">
+<div class="heading">
+<h2>Featured Products</h2>
+<button class="primary" onclick="showProducts()">View All</button>
+</div>
+<div id="featured-grid" class="product-grid"></div>
+</section>
+</section>
+
+<section id="products-page" class="page">
+<section class="section">
+<div class="heading">
+<h2>Explore Products</h2>
+
+<div class="controls">
+<input id="search-input" placeholder="Search products..." oninput="applyFilters()">
+
+<select id="category-filter" onchange="applyFilters()">
+<option value="All">All Categories</option>
+<option value="Footwear">Footwear</option>
+<option value="Accessories">Accessories</option>
+<option value="Electronics">Electronics</option>
+<option value="Bags">Bags</option>
+</select>
+
+<select id="sort-filter" onchange="applyFilters()">
+<option value="default">Sort By</option>
+<option value="low">Price: Low to High</option>
+<option value="high">Price: High to Low</option>
+<option value="rating">Highest Rated</option>
+</select>
+</div>
+</div>
+
+<div id="product-grid" class="product-grid"></div>
+</section>
+</section>
+
+<section id="details-page" class="page">
+<section class="section">
+<h2>Product Details</h2>
+<div id="details-content" class="details-box"></div>
+<button class="back-button" onclick="showProducts()">Back to Products</button>
+</section>
+</section>
+
+<section id="cart-page" class="page">
+<section class="section">
+<h2>My Shopping Cart</h2>
+<div class="cart-box">
+<div id="cart-items"></div>
+<div id="cart-total" class="total"></div>
+<button class="primary" onclick="checkout()">Place Demo Order</button>
+</div>
+</section>
+</section>
+
+</main>
+
+<footer>
+<h2>ShopEase.</h2>
+<p>Your everyday shopping destination.</p>
+<p>Module 05 - Full-Stack Web Development Project</p>
+</footer>
+
+<div id="message" class="message"></div>
+
+<script>
+let products=[];
+let cart=JSON.parse(localStorage.getItem("shopease-cart")||"[]");
+
+// LOAD PRODUCTS FROM BACKEND
+async function loadProducts(){
+try{
+const response=await fetch("/api/products");
+if(!response.ok)throw new Error("Could not load products");
+
+products=await response.json();
+displayFeatured();
+displayProducts(products);
+updateCartCount();
+}catch(error){
+document.getElementById("product-grid").textContent=
+"Unable to load products. Please refresh the page.";
+console.error(error);
+}
+}
+
+// PAGE NAVIGATION
+function showPage(id){
+document.querySelectorAll(".page").forEach(function(page){
+page.classList.remove("active");
+});
+document.getElementById(id).classList.add("active");
+window.scrollTo(0,0);
+}
+
+function goHome(){showPage("home-page")}
+
+function showProducts(){
+showPage("products-page");
+applyFilters();
+}
+
+function showCart(){
+showPage("cart-page");
+displayCart();
+}
+
+// PRODUCT CARD
+function productCard(product){
+return '<div class="product-card">'+
+'<img src="'+product.image+'" alt="'+product.name+
+'" onclick="showDetails('+product.id+')" onerror="this.src=\'https://placehold.co/500x350?text=Product\'">'+
+'<div class="product-info">'+
+'<h3>'+product.name+'</h3>'+
+'<p class="category">'+product.category+'</p>'+
+'<p class="rating">★ '+product.rating+'</p>'+
+'<p><span class="price">₹'+product.price.toLocaleString("en-IN")+
+'</span><span class="old-price">₹'+product.oldPrice.toLocaleString("en-IN")+'</span></p>'+
+'<div class="card-buttons">'+
+'<button class="view-button" onclick="showDetails('+product.id+')">View</button>'+
+'<button class="add-button" onclick="addToCart('+product.id+')">Add to Cart</button>'+
+'</div></div></div>';
+}
+
+function displayProducts(list){
+const grid=document.getElementById("product-grid");
+
+if(list.length===0){
+grid.innerHTML='<p class="empty">No products found.</p>';
+return;
+}
+
+grid.innerHTML=list.map(productCard).join("");
+}
+
+function displayFeatured(){
+document.getElementById("featured-grid").innerHTML=
+products.slice(0,4).map(productCard).join("");
+}
+
+// SEARCH, FILTER AND SORT
+function applyFilters(){
+const search=document.getElementById("search-input").value.toLowerCase();
+const category=document.getElementById("category-filter").value;
+const sort=document.getElementById("sort-filter").value;
+
+let filtered=products.filter(function(product){
+const matchesSearch=
+product.name.toLowerCase().includes(search)||
+product.category.toLowerCase().includes(search);
+
+const matchesCategory=category==="All"||product.category===category;
+
+return matchesSearch&&matchesCategory;
+});
+
+if(sort==="low")filtered.sort(function(a,b){return a.price-b.price});
+if(sort==="high")filtered.sort(function(a,b){return b.price-a.price});
+if(sort==="rating")filtered.sort(function(a,b){return b.rating-a.rating});
+
+displayProducts(filtered);
+}
+
+// PRODUCT DETAILS
+function showDetails(id){
+const product=products.find(function(item){return item.id===id});
+if(!product)return;
+
+document.getElementById("details-content").innerHTML=
+'<div class="details-layout">'+
+'<img src="'+product.image+'" alt="'+product.name+'">'+
+'<div>'+
+'<p class="category">'+product.category+'</p>'+
+'<h2>'+product.name+'</h2>'+
+'<p class="rating">★ '+product.rating+' / 5</p>'+
+'<p>'+product.description+'</p>'+
+'<h2 class="price">₹'+product.price.toLocaleString("en-IN")+'</h2>'+
+'<p class="old-price">₹'+product.oldPrice.toLocaleString("en-IN")+'</p>'+
+'<button class="primary" onclick="addToCart('+product.id+')">Add to Cart</button>'+
+'</div></div>';
+
+showPage("details-page");
+}
+
+// CART FUNCTIONS
+function saveCart(){
+localStorage.setItem("shopease-cart",JSON.stringify(cart));
+updateCartCount();
+}
+
+function addToCart(id){
+const existing=cart.find(function(item){return item.id===id});
+
+if(existing){
+existing.quantity++;
+}else{
+cart.push({id:id,quantity:1});
+}
+
+saveCart();
+showMessage("Product added to cart!");
+}
+
+function updateCartCount(){
+const count=cart.reduce(function(total,item){
+return total+item.quantity;
+},0);
+
+document.getElementById("cart-count").textContent=count;
+}
+
+function displayCart(){
+const container=document.getElementById("cart-items");
+const totalElement=document.getElementById("cart-total");
+
+if(cart.length===0){
+container.innerHTML='<p class="empty">Your cart is empty. Start shopping!</p>';
+totalElement.textContent="Total: ₹0";
+return;
+}
+
+let total=0;
+
+container.innerHTML=cart.map(function(item){
+const product=products.find(function(p){return p.id===item.id});
+if(!product)return "";
+
+const itemTotal=product.price*item.quantity;
+total+=itemTotal;
+
+return '<div class="cart-item">'+
+'<div><h3>'+product.name+'</h3>'+
+'<p>₹'+product.price.toLocaleString("en-IN")+' each</p>'+
+'<p>Subtotal: ₹'+itemTotal.toLocaleString("en-IN")+'</p></div>'+
+'<div class="quantity-controls">'+
+'<button onclick="changeQuantity('+item.id+',-1)">−</button>'+
+'<strong>'+item.quantity+'</strong>'+
+'<button onclick="changeQuantity('+item.id+',1)">+</button>'+
+'<button class="remove-button" onclick="removeFromCart('+item.id+')">Remove</button>'+
+'</div></div>';
+}).join("");
+
+totalElement.textContent="Total: ₹"+total.toLocaleString("en-IN");
+}
+
+function changeQuantity(id,change){
+const item=cart.find(function(p){return p.id===id});
+if(!item)return;
+
+item.quantity+=change;
+
+if(item.quantity<=0){
+cart=cart.filter(function(p){return p.id!==id});
+}
+
+saveCart();
+displayCart();
+}
+
+function removeFromCart(id){
+cart=cart.filter(function(item){return item.id!==id});
+saveCart();
+displayCart();
+showMessage("Product removed from cart.");
+}
+
+// SAVE ORDER TO BACKEND DATABASE
+async function checkout(){
+if(cart.length===0){
+showMessage("Your cart is empty!");
+return;
+}
+
+try{
+const response=await fetch("/api/orders",{
+method:"POST",
+headers:{"Content-Type":"application/json"},
+body:JSON.stringify({items:cart})
+});
+const result=await response.json();
+if(!response.ok)throw new Error(result.message||"Order failed");
+
+alert("Thank you for shopping with ShopEase!\nOrder #"+result.order.id+" saved (Total: ₹"+result.order.total.toLocaleString("en-IN")+").");
+
+cart=[];
+saveCart();
+displayCart();
+}catch(error){
+showMessage("Could not place order. Please try again.");
+console.error(error);
+}
+}
+
+// NOTIFICATION
+function showMessage(message){
+const box=document.getElementById("message");
+box.textContent=message;
+box.style.display="block";
+
+setTimeout(function(){
+box.style.display="none";
+},2200);
+}
+
+loadProducts();
+</script>
+
+</body>
+</html>`;
+
+// ================= HTTP SERVER =================
+
+function parseRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    req.on("data", (chunk) => {
+      body += chunk;
+      if (body.length > 1e6) {
+        reject(new Error("Payload too large"));
+      }
+    });
+    req.on("end", () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch {
+        reject(new Error("Invalid JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+initDatabase();
+
+const server = http.createServer(async (req, res) => {
+  if (req.url === "/api/products" && req.method === "GET") {
+    const db = readDB();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(db.products));
+    return;
+  }
+
+  if (req.url === "/api/orders" && req.method === "GET") {
+    const db = readDB();
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(db.orders));
+    return;
+  }
+
+  if (req.url === "/api/orders" && req.method === "POST") {
+    try {
+      const payload = await parseRequestBody(req);
+      const items = Array.isArray(payload.items) ? payload.items : [];
+      if (items.length === 0) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ message: "Cart is empty" }));
+        return;
+      }
+
+      const db = readDB();
+      let total = 0;
+      const orderItems = [];
+
+      for (const entry of items) {
+        const product = db.products.find((p) => p.id === entry.id);
+        const qty = Number(entry.quantity);
+        if (!product || !Number.isInteger(qty) || qty <= 0) {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ message: "Invalid cart item" }));
+          return;
+        }
+        total += product.price * qty;
+        orderItems.push({ id: product.id, name: product.name, price: product.price, quantity: qty });
+      }
+
+      const order = {
+        id: db.orders.length + 1,
+        items: orderItems,
+        total,
+        createdAt: new Date().toISOString()
+      };
+
+      db.orders.push(order);
+      writeDB(db);
+
+      res.writeHead(201, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ status: "success", order }));
+    } catch (err) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ message: err.message }));
+    }
+    return;
+  }
+
+  if (req.url === "/api/health" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      status: "success",
+      message: "ShopEase backend is running!"
+    }));
+    return;
+  }
+
+  if (req.url === "/" && req.method === "GET") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(html);
+    return;
+  }
+
+  res.writeHead(404, { "Content-Type": "application/json" });
+  res.end(JSON.stringify({ message: "Route not found" }));
+});
+
+server.listen(PORT, () => {
+  console.log("ShopEase server is running!");
+  console.log("Open http://localhost:" + PORT);
+});
